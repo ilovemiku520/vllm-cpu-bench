@@ -1,0 +1,30 @@
+Testing the new regression against the original worker
+......F....                                                              [100%]
+=================================== FAILURES ===================================
+_____________ test_cpu_prompt_logprobs_honor_start_position[True] ______________
+/tmp/tmp.CmM5iTm7sL/test_cpu_logprob.py:179: in test_cpu_prompt_logprobs_honor_start_position
+    first = worker.compute_prompt_logprobs(
+.venv/lib/python3.13/site-packages/vllm/v1/worker/cpu/logprob.py:354: in compute_prompt_logprobs
+    compute_prompt_logprobs_with_chunking(
+.venv/lib/python3.13/site-packages/vllm/v1/worker/cpu/logprob.py:195: in compute_prompt_logprobs_with_chunking
+    prompt_logits = logits_fn(prompt_hidden_states[start_idx:end_idx])
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/tmp/tmp.CmM5iTm7sL/test_cpu_logprob.py:180: in <lambda>
+    lambda _: pytest.fail("Projected a fully unscored prompt chunk"),
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   Failed: Projected a fully unscored prompt chunk
+=========================== short test summary info ============================
+FAILED ../../../../../tmp/tmp.CmM5iTm7sL/test_cpu_logprob.py::test_cpu_prompt_logprobs_honor_start_position[True] - Failed: Projected a fully unscored prompt chunk
+1 failed, 10 passed in 23.54s
+Testing the same file against the patched worker
+...........                                                              [100%]
+11 passed in 12.95s
+
+Architecture:                            aarch64
+CPU(s):                                  4
+Model name:                              Neoverse-N2
+RUNTIME A1 92dae962250969102f78a1852d2d9a3717df4e1bed3c601255e36f20b6276e61 aarch64 3.13.13 2.14.0+cpu 0.36.0rc1.dev879+g20a55dfe0 3
+RUNTIME B1 7c1a68064539b8dd4af3c56ef6c42c50437c26c2428e077089663a8c558c33cd aarch64 3.13.13 2.14.0+cpu 0.36.0rc1.dev879+g20a55dfe0 3
+RUNTIME B2 7c1a68064539b8dd4af3c56ef6c42c50437c26c2428e077089663a8c558c33cd aarch64 3.13.13 2.14.0+cpu 0.36.0rc1.dev879+g20a55dfe0 3
+RUNTIME A2 92dae962250969102f78a1852d2d9a3717df4e1bed3c601255e36f20b6276e61 aarch64 3.13.13 2.14.0+cpu 0.36.0rc1.dev879+g20a55dfe0 3
+PASS: Exact generated IDs, prompt candidate IDs, decoded tokens, ranks and scores.
