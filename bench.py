@@ -104,6 +104,7 @@ def run(leg, work):
     import vllm
     from vllm import LLM, SamplingParams
     from vllm.platforms import current_platform
+    from vllm.v1.engine.core_client import InprocClient
     from vllm.v1.worker.cpu import logprob
 
     assert (
@@ -131,6 +132,8 @@ def run(leg, work):
     llm = LLM(
         model=str(work / "model"),
         dtype="float32",
+        # Keep the CPU worker in its own process for OpenMP.
+        distributed_executor_backend="mp",
         enforce_eager=True,
         max_model_len=2048,
         max_num_seqs=4,
@@ -142,6 +145,9 @@ def run(leg, work):
         disable_log_stats=True,
     )
     config = llm.llm_engine.vllm_config
+    assert isinstance(llm.llm_engine.engine_core, InprocClient)
+    assert config.parallel_config.distributed_executor_backend == "mp"
+    print("SCHEDULING InprocClient, separate CPU worker")
     assert config.scheduler_config.enable_chunked_prefill
     assert config.scheduler_config.max_num_batched_tokens == 256
     assert not config.cache_config.enable_prefix_caching

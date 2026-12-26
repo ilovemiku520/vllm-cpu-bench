@@ -39,6 +39,8 @@ cp "$work/logprob.py" "$site/$src"
 echo "Testing the same file against the patched worker"
 test_worker | tee "$work/after.log"
 grep -Eq '^[0-9]+ passed in ' "$work/after.log"
+# Queue all prompts before stepping the engine so mixed batches are repeatable.
+export VLLM_ENABLE_V1_MULTIPROCESSING=0
 "$PY" bench.py prepare "$work"
 for leg in A1 B1 B2 A2; do
   case "$leg" in
