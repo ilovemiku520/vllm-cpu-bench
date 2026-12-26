@@ -1,0 +1,43 @@
+name: Compare CPU prompt scoring
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/compare.yml', 'run.sh', 'bench.py', 'candidate.patch']
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 35
+    env:
+      OMP_NUM_THREADS: "3"
+      OPENBLAS_NUM_THREADS: "1"
+      TORCHINDUCTOR_COMPILE_THREADS: "1"
+      VLLM_CPU_OMP_THREADS_BIND: nobind
+      VLLM_NO_USAGE_STATS: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_DISABLE_PROGRESS_BARS: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up the ARM64 CPU runner
+        run: |
+          set -euo pipefail
+          lscpu
+          df -h .
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libtcmalloc-minimal4t64 libnuma1
+          python3 -m venv .tools
+          .tools/bin/python -m pip install --only-binary=:all: uv==0.12.22
+          .tools/bin/uv venv --python 3.13.13 .venv
+          .tools/bin/uv pip install --python .venv/bin/python --torch-backend cpu \
+            'https://wheels.vllm.ai/20a55dfe0f4bf30a7a519990d9515922264f5772/vllm-0.36.0rc1.dev879%2Bg20a55dfe0.cpu-cp311-abi3-manylinux_2_39_aarch64.whl' \
+            'pytest==9.2.0'
+      - name: Verify sources and compare full generation runs
+        run: bash run.sh
