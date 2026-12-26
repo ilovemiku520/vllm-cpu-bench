@@ -19,7 +19,12 @@ echo "6cca9d11352f8c2d269c98d8ded5b810b0993cb35805589c5532fc96a18951e3  $work/$t
 patch -d "$work" -p1 --fuzz=0 < candidate.patch
 echo "7c1a68064539b8dd4af3c56ef6c42c50437c26c2428e077089663a8c558c33cd  $work/$src" | sha256sum -c -
 echo "e4eadaa0a37f5c6cc90b21b5c7e1ee3ab76598d0becc14c9b8a0e1b6a9bf7210  $work/$testfile" | sha256sum -c -
-cp "$work/$testfile" "$work/test_cpu_logprob.py"
+head=961f10177630e74171377d51614b8f5de2eed522
+echo "Verifying the worker and test at $head"
+for file in "$src" "$testfile"; do
+  curl -fsSL --retry 3 "https://raw.githubusercontent.com/ilovemiku520/vllm/$head/$file" -o "$work/$(basename "$file")"
+  cmp "$work/$file" "$work/$(basename "$file")"
+done
 test_worker() {
   "$PY" -m pytest --noconftest -q --tb=short "$work/test_cpu_logprob.py"
 }
@@ -30,7 +35,7 @@ cat "$work/before.log"
 test "$status" = 1
 grep -Fq 'Failed: Projected a fully unscored prompt chunk' "$work/before.log"
 grep -Eq '^1 failed, [0-9]+ passed in ' "$work/before.log"
-cp "$work/$src" "$site/$src"
+cp "$work/logprob.py" "$site/$src"
 echo "Testing the same file against the patched worker"
 test_worker | tee "$work/after.log"
 grep -Eq '^[0-9]+ passed in ' "$work/after.log"
@@ -38,7 +43,7 @@ grep -Eq '^[0-9]+ passed in ' "$work/after.log"
 for leg in A1 B1 B2 A2; do
   case "$leg" in
     A*) cp "$work/original.py" "$site/$src" ;;
-    B*) cp "$work/$src" "$site/$src" ;;
+    B*) cp "$work/logprob.py" "$site/$src" ;;
   esac
   "$PY" bench.py "$leg" "$work"
 done

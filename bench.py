@@ -14,10 +14,10 @@ REV = "12fd25f77366fa6b3b4b768ec3050bf629380bac"
 LEGS = ["A1", "B1", "B2", "A2"]
 # Each tuple is (prompt length, first scored row). None disables prompt scores.
 CASES = {
-    "suffix": [(1024, 960)],
-    "dense": [(1024, 0)],
-    "generate": [(1024, None)],
-    "mixed": [(128, 100), (128, 0), (128, None)],
+    "suffix": [(1536, 1408)],
+    "dense": [(1536, 0)],
+    "generate": [(1536, None)],
+    "mixed": [(128, 0), (512, 384), (128, None)],
     "boundary": [(513, 256)],
 }
 
@@ -67,6 +67,38 @@ def fingerprint(outputs, specs):
     return hashlib.sha256(json.dumps(records, allow_nan=False).encode()).hexdigest()
 
 
+def check_mixed_batch():
+    """Force two requests into one step independently of scheduler policy."""
+    import numpy as np
+    import torch
+    from vllm import SamplingParams
+    from vllm.v1.worker.cpu.input_batch import InputBatch, InputBuffers
+    from vllm.v1.worker.cpu.logprob import CPUPromptLogprobsWorker
+
+    device = torch.device("cpu")
+    batch = InputBatch.make_dummy(2, 4, InputBuffers(2, 4, device))
+    batch.req_ids = ["now", "later"]
+    lengths = np.array([2, 4], dtype=np.int32)
+    batch.prefill_len_np[:] = lengths
+    worker = CPUPromptLogprobsWorker(2, device)
+    worker.add_request("now", 0, SamplingParams(prompt_logprobs=1))
+    worker.add_request(
+        "later", 1, SamplingParams(prompt_logprobs=2, prompt_logprob_start=2)
+    )
+    scores = worker.compute_prompt_logprobs(
+        lambda states: states,
+        torch.tensor([[4.0, 3.0, 2.0, 1.0]] * 4),
+        batch,
+        torch.tensor([[0, 3, 0, 0, 0], [1, 2, 3, 0, 0]], dtype=torch.int32),
+        torch.zeros(2, dtype=torch.int32),
+        lengths,
+    )
+    assert list(scores) == ["now"]
+    assert scores["now"].logprob_token_ids.tolist() == [[3, 0]]
+    assert not worker.in_progress_prompt_logprobs["later"]
+    print("PASS: Mixed step with different offsets and top-k widths")
+
+
 def run(leg, work):
     import torch
     import vllm
@@ -113,7 +145,7 @@ def run(leg, work):
     assert config.scheduler_config.enable_chunked_prefill
     assert config.scheduler_config.max_num_batched_tokens == 256
     assert not config.cache_config.enable_prefix_caching
-    rng = random.Random(1928)
+    rng = random.Random(8285)
     requests = {}
     for name, specs in CASES.items():
         prompts = []
@@ -144,9 +176,11 @@ def run(leg, work):
             result = llm.generate(prompts, params, use_tqdm=False)
             elapsed = time.perf_counter_ns() - before
             digest = fingerprint(result, CASES[name])
+            del result
             assert outputs.setdefault(name, digest) == digest, (leg, name, iteration)
             if iteration >= 0:
                 times[name].append(elapsed)
+    check_mixed_batch()
     data = {"leg": leg, "ns": times, "outputs": outputs}
     print("MEASURED", json.dumps(data))
     (work / f"{leg}.json").write_text(json.dumps(data))
@@ -156,9 +190,7 @@ def compare(work):
     data = [json.loads((work / f"{leg}.json").read_text()) for leg in LEGS]
     for other in data[1:]:
         assert data[0]["outputs"] == other["outputs"], other["leg"]
-    print(
-        "PASS: Exact generated IDs, prompt candidate IDs, decoded tokens, ranks and scores."
-    )
+    print("PASS: Exact generated IDs, prompt candidate IDs, padding, ranks and scores.")
     for case in CASES:
         for variant in ("A", "B"):
             samples = [t for d in data if d["leg"][0] == variant for t in d["ns"][case]]
