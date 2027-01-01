@@ -2,6 +2,8 @@
 
 This benchmark measures end-to-end latency for scoring a suffix of a chunked prompt with the standalone vLLM CPU runner. The [candidate patch](candidate.patch) avoids the LM head and vocabulary scoring for prompt chunks where no eligible request has reached its first requested row. It still processes the transformer layers for those chunks.
 
+[Upstream PR](https://github.com/vllm-project/vllm/pull/78124) · [Check the evidence](#check-the-evidence) · [Run the benchmark](#reproduce)
+
 ## Results
 
 The table reports median wall time per synchronous `LLM.generate` call, including request submission and output processing. Positive percentages mean lower latency relative to the original. Each run uses four fresh processes in the order original (A1), patched (B1), patched (B2), original (A2). Each process does two warmups and seven timed iterations per case in a deterministic shuffled order. The first reduction compares the pooled medians of 14 measurements per variant. The last two columns compare separate pairs to show run-to-run variation.
@@ -28,12 +30,32 @@ The suffix case requests prompt logprobs with top-k 1. The dense case starts at 
 
 Within each run, every iteration must match on generated token IDs, prompt candidate IDs, scores, ranks and padding. Detokenization is off, so the decoded-token fields included in the fingerprints do not validate decoded text. The synthetic prompts, small model, shared runner and single output token limit generalization. The measurements do not cover HTTP overhead, GPU or x86 inference.
 
+## Check the evidence
+
+From the repository root, run these offline commands with Python 3.10+ and the standard library.
+
+```sh
+python report.py --check
+python report.py
+python -m unittest -v test_report
+```
+
+The first command prints `PASS` if both archived JSON files match their published SHA-256 digests, the patch matches both records, and the recomputed table matches this README. It checks all cases, timings and output fingerprints across the four legs of each run. A mismatch exits with code 2. The second command prints the table. The third exercises the checks on incomplete and altered inputs.
+
+These checks cover the saved records only. They do not rerun inference or authenticate the original measurements. To check the [timing arithmetic](results/Timing.lean) separately, run `lean results/Timing.lean` with Lean 4.19.0.
+
 ## Reproduce
 
-The [workflow](.github/workflows/compare.yml) runs `bash run.sh` on a standard GitHub Ubuntu 24.04 Arm runner. Both completed jobs used four Neoverse-N2 vCPUs with three OpenMP threads, Python 3.13.13 and PyTorch 2.14.0+cpu. Select **Run workflow** on [Compare CPU prompt scoring](https://github.com/ilovemiku520/vllm-cpu-bench/actions/workflows/compare.yml) for the longer prompt. The linked job commits retain both configurations. Use `python report.py` with the standard library to regenerate the table from the recorded samples. The arithmetic is also checked in [Timing.lean](results/Timing.lean) using Lean 4.19.0.
+The [workflow](.github/workflows/compare.yml) runs `bash run.sh` on a standard GitHub Ubuntu 24.04 Arm runner. Both completed jobs used four Neoverse-N2 vCPUs with three OpenMP threads, Python 3.13.13 and PyTorch 2.14.0+cpu. To repeat the longer prompt in your own fork, check your Actions allowance, enable workflows and select **Actions → Compare CPU prompt scoring → Run workflow** on `main`. The linked job commits retain both configurations.
 
 The original worker matches [vLLM 6b99048](https://github.com/vllm-project/vllm/commit/6b9904885c0cde4547f3b005db0d92d92fb9ef41). Both completed jobs use the [official CPU wheel](https://wheels.vllm.ai/20a55dfe0f4bf30a7a519990d9515922264f5772/cpu/vllm/) built from `20a55dfe0f4bf30a7a519990d9515922264f5772` and check source hashes before and after applying the diff. The first job tested the patch before commit. The second fetches the worker and test from [the signed commit](https://github.com/ilovemiku520/vllm/commit/961f10177630e74171377d51614b8f5de2eed522) and requires byte-for-byte matches to the patched files. This uses the wheel's compiled dependencies without rebuilding vLLM.
 
 The model is [SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct/tree/12fd25f77366fa6b3b4b768ec3050bf629380bac) with FP32, eager execution, a 256-token batch budget, chunked prefill, prefix caching disabled and one greedy output token. The harness asserts selection of the standalone CPU runner. Each test invocation runs the same CPU logprob test file with `--noconftest`. Only the new chunk-boundary case should fail on the original worker.
+
+### Compare your run
+
+Save the four `MEASURED` lines from a single completed job as `run.txt` in their original order. Plain lines and raw GitHub Actions timestamps are supported. Run `python report.py --log run.txt` to check the timings and fingerprint agreement within your run and print its table. Compare the suffix row alongside dense and generation controls. Hardware and scheduling can affect the timings.
+
+To [share a reproduction or discrepancy](https://github.com/ilovemiku520/vllm-cpu-bench/issues/new), include the commit, CPU, thread count, software versions, and the table or failing case. Say whether you checked the archive or reran inference. Omit private logs, paths and credentials.
 
 OpenAI Codex assisted with the patch, tests and benchmark.
